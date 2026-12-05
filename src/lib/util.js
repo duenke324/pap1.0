@@ -9,10 +9,20 @@ function gerarHash(password) {
   return `${sal}:${hash}`;
 }
 
-function verificarPassword(password, guardado) {
-  const [sal, hash] = String(guardado).split(':');
-  if (!sal || !hash) return false;
-  const calculado = crypto.scryptSync(password, sal, 64);
+// Palavras-passe com mais do que isto são recusadas (calcular o scrypt de textos enormes só serviria para gastar CPU)
+const MAX_PASSWORD = 128;
+const scryptAsync = (password, sal) =>
+  new Promise((ok, falha) => crypto.scrypt(password, sal, 64, (e, chave) => (e ? falha(e) : ok(chave))));
+// Sal usado quando a conta não existe: o tempo de resposta fica igual e não denuncia que contas existem
+const SAL_FALSO = crypto.randomBytes(16).toString('hex');
+
+// Assíncrona: o cálculo corre fora do ciclo principal, por isso vários logins ao mesmo tempo não bloqueiam o servidor
+async function verificarPassword(password, guardado) {
+  password = String(password ?? '');
+  const [sal, hash] = String(guardado ?? '').split(':');
+  const valido = Boolean(sal && hash) && password.length <= MAX_PASSWORD;
+  const calculado = await scryptAsync(password.slice(0, MAX_PASSWORD), valido ? sal : SAL_FALSO);
+  if (!valido) return false;
   const esperado = Buffer.from(hash, 'hex');
   return esperado.length === calculado.length && crypto.timingSafeEqual(esperado, calculado);
 }
@@ -232,6 +242,7 @@ function iniciais(nome) {
 module.exports = {
   gerarHash,
   verificarPassword,
+  MAX_PASSWORD,
   h,
   selecionado,
   DIAS_SEMANA,

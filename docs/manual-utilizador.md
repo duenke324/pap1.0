@@ -119,7 +119,7 @@ Painel com o cargo e os dados pessoais. As correções são feitas pela direçã
 | Justificativos | decidir os pedidos de todas as turmas |
 | Funcionários | contas do pessoal não-docente |
 | Auditoria | quem criou, alterou ou apagou o quê, e quando |
-| Segurança da conta | ligar o **código por email** em cada entrada |
+| Segurança da conta | ligar o **código por email** em cada entrada (para o desligar pede-se a palavra-passe) |
 
 **Criar um aluno** (Alunos → **+ Novo aluno**):
 1. Preencher nome, número de processo, turma e **data de nascimento**.

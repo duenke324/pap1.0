@@ -4,7 +4,7 @@
 const path = require('node:path');
 const { get, post, criarServidor, renovarSessao, terminarSessao, guardarSessao, acrescentarCookie, enviarFicheiro } = require('../src/lib/servidor');
 const { manifesto, enviarManifesto } = require('../src/lib/pwa');
-const { um, plataforma, escolaPorDominio, CONFIG } = require('../src/db');
+const { um, todos, plataforma, escolaPorDominio, CONFIG } = require('../src/db');
 const { verificarPassword, h } = require('../src/lib/util');
 const seguranca = require('../src/lib/seguranca-login');
 const { correrNoContexto, contextoAtual, escolaAtual } = require('../src/lib/contexto');
@@ -112,26 +112,32 @@ async function entrarNaEscola(req, res, escola, email) {
   const password = String(req.corpo.password || '');
   // Várias palavras-passe erradas seguidas bloqueiam a conta 15 minutos (ver src/lib/seguranca-login.js)
   const chave = seguranca.chaveLogin('conversas', escola.id, email);
-  const espera = await seguranca.minutosBloqueado(chave);
+  const espera = await seguranca.minutosBloqueado(chave, req);
   if (espera) return res.html(paginaLogin({ email, erro: seguranca.mensagemBloqueio(espera) }), 429);
   // O email vive em professores/alunos/funcionarios, não em utilizadores — por isso o JOIN em vez de um WHERE
   // direto. O JOIN a funcionarios é necessário mesmo esta app não lhes dando acesso: sem ele, uma conta de
   // funcionário nunca é encontrada e cai sempre no erro genérico de "credenciais incorretas" (401) em vez do
   // 403 "Esta conta não tem acesso a Conversas." que o código abaixo já trata para esse caso.
-  const utilizador = await um(
+  const contas = await todos(
     `SELECT u.* FROM utilizadores u
        LEFT JOIN professores p ON p.utilizador_id = u.id
        LEFT JOIN alunos a ON a.utilizador_id = u.id
        LEFT JOIN funcionarios f ON f.utilizador_id = u.id
       WHERE p.email = ? OR a.email = ? OR f.email = ?
-      LIMIT 1`,
+      LIMIT 2`,
     email,
     email,
     email
   );
+  // O mesmo email em duas fichas (só possível em dados antigos): não se adivinha qual é a conta
+  if (contas.length > 1) {
+    return res.html(paginaLogin({ email, erro: 'Este email está associado a mais do que uma conta. Fale com a secretaria da escola.' }), 409);
+  }
+  const utilizador = contas[0];
 
-  if (!utilizador || !verificarPassword(password, utilizador.password_hash)) {
-    const falha = await seguranca.registarFalha(chave);
+  const certa = await verificarPassword(password, utilizador?.password_hash);
+  if (!utilizador || !certa) {
+    const falha = await seguranca.registarFalha(chave, req);
     return res.html(paginaLogin({ email, erro: seguranca.mensagemFalha(falha, 'Email ou palavra-passe incorretos.') }), 401);
   }
   await seguranca.limparFalhas(chave);

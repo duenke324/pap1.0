@@ -264,15 +264,17 @@ get('/aluno/estatisticas', async (req, res) => {
             (SELECT COUNT(*) FROM licoes l JOIN horario hr ON hr.id = l.horario_id
               WHERE hr.turma_id = ? AND hr.disciplina_id = d.id) AS aulas,
             (SELECT COUNT(*) FROM faltas f JOIN horario hr ON hr.id = f.horario_id
-              WHERE f.aluno_id = ? AND hr.disciplina_id = d.id AND f.tipo = 'presenca') AS faltas,
+              WHERE f.aluno_id = ? AND hr.turma_id = ? AND hr.disciplina_id = d.id AND f.tipo = 'presenca') AS faltas,
             (SELECT COUNT(*) FROM faltas f JOIN horario hr ON hr.id = f.horario_id
-              WHERE f.aluno_id = ? AND hr.disciplina_id = d.id AND f.tipo = 'presenca' AND f.justificada = 0) AS injustificadas
+              WHERE f.aluno_id = ? AND hr.turma_id = ? AND hr.disciplina_id = d.id AND f.tipo = 'presenca' AND f.justificada = 0) AS injustificadas
        FROM disciplinas d
       WHERE d.id IN (SELECT disciplina_id FROM horario WHERE turma_id = ? AND ativo = 1)
       ORDER BY d.nome`,
     aluno.turma_id,
     aluno.id,
+    aluno.turma_id,
     aluno.id,
+    aluno.turma_id,
     aluno.turma_id
   );
   const outras = await um(

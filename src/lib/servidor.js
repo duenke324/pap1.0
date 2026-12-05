@@ -104,6 +104,25 @@ async function terminarSessao(req) {
   req.sessao = { token: null, dados: {} };
 }
 
+// Termina as sessões de uma conta (ex.: a palavra-passe mudou), menos a do token indicado.
+// `executor` permite fazê-lo dentro de uma transação (tx).
+async function terminarSessoesDe(utilizadorId, { exceto = '', executor = null } = {}) {
+  await (executor?.executar ?? executar)(
+    `DELETE FROM sessoes WHERE JSON_VALUE(dados, '$.utilizadorId') = ? AND token <> ?`,
+    String(utilizadorId),
+    exceto || ''
+  );
+}
+
+// O mesmo para o administrador geral (as sessões da plataforma ficam em tb_sessoes com escola_id = 0)
+async function terminarSessoesGestor(gestorId, exceto = '') {
+  await plataforma.executar(
+    `DELETE FROM tb_sessoes WHERE escola_id = 0 AND JSON_VALUE(dados, '$.gestorId') = ? AND token <> ?`,
+    String(gestorId),
+    exceto || ''
+  );
+}
+
 // Apaga sessões expiradas de hora a hora, de todas as escolas e da plataforma de uma vez
 // (na tabela "a sério", tb_sessoes; a vista sessoes só mostraria as de uma escola)
 setInterval(async () => {
@@ -280,10 +299,11 @@ async function tratarPedido(req, res, { antesDaRota, paginaErro, cookie }) {
         return mensagens;
       };
 
-      // Proteção básica contra CSRF: pedidos POST têm de vir do próprio site
+      // Proteção contra CSRF: um POST só é aceite se o browser disser que vem do próprio site.
+      // Usa-se o Origin; sem ele, o Referer. "null" (iframes com sandbox, data:) ou nenhum dos dois é recusado.
       if (req.method === 'POST') {
-        const origem = req.headers.origin;
-        if (origem && origem !== 'null' && URL.parse(origem)?.host !== req.headers.host) {
+        const origem = req.headers.origin || req.headers.referer || '';
+        if (!origem || origem === 'null' || URL.parse(origem)?.host !== req.headers.host) {
           return paginaErro(req, res, 403);
         }
       }
@@ -311,6 +331,8 @@ module.exports = {
   criarServidor,
   renovarSessao,
   terminarSessao,
+  terminarSessoesDe,
+  terminarSessoesGestor,
   enviarFicheiro,
   guardarSessao,
   lerCookies,

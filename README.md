@@ -1,4 +1,4 @@
-# Sistema de Gestão Escolar — versão 1.10.1
+# Sistema de Gestão Escolar — versão 1.11.0
 
 > O que mudou em cada versão está no [registo de alterações (CHANGELOG.md)](CHANGELOG.md).
 > **Manual do utilizador**: [docs/manual-utilizador.md](docs/manual-utilizador.md) · **Guião da demonstração para o júri**: [docs/guiao-demonstracao.md](docs/guiao-demonstracao.md) · **Manual de instalação (Word)**: [docs/Manual-de-instalacao.docx](docs/Manual-de-instalacao.docx).
@@ -40,6 +40,9 @@ a conta do gestor. Pode ser consultada no **phpMyAdmin** (http://localhost/phpmy
 Por omissão a aplicação liga-se com as definições do XAMPP (`root`, sem palavra-passe, `localhost:3306`).
 Para mudar, defina as variáveis de ambiente `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` e `DB_NAME`
 (ver [src/db.js](src/db.js)).
+
+Funciona com **MariaDB 10.4+** (o do XAMPP) e com **MySQL 8**. Cada escola usa até 5 ligações à base de dados
+(`DB_LIGACOES_POR_ESCOLA` para mudar); as que ficam paradas fecham ao fim de 1 minuto.
 
 ### Várias escolas (painel da plataforma)
 

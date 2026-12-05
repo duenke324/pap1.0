@@ -4,6 +4,7 @@ const { todos, um, executar } = require('../db');
 const { pagina, vazio, avatar } = require('../vistas/layout');
 const { h, hoje, formatarData, anoLetivoAtual, selecionado } = require('../lib/util');
 const { registarLog } = require('../lib/auditoria');
+const { apagarFicheiroTarefa } = require('../../teams/ficheiros');
 
 const listaProfessores = () => todos('SELECT id, nome FROM professores ORDER BY nome');
 
@@ -313,7 +314,17 @@ post('/admin/turmas/:id/apagar', async (req, res) => {
     return res.redirecionar(`/admin/turmas/${turma.id}`);
   }
 
+  // Enunciados e entregas das tarefas dos canais da turma (apagados em cascata na BD; os ficheiros não)
+  const ficheiros = await todos(
+    `SELECT t.ficheiro FROM tarefas t JOIN canais c ON c.id = t.canal_id WHERE c.turma_id = ? AND t.ficheiro IS NOT NULL
+     UNION ALL
+     SELECT e.ficheiro FROM tarefa_entregas e JOIN tarefas t ON t.id = e.tarefa_id JOIN canais c ON c.id = t.canal_id
+      WHERE c.turma_id = ? AND e.ficheiro IS NOT NULL`,
+    turma.id,
+    turma.id
+  );
   await executar('DELETE FROM turmas WHERE id = ?', turma.id);
+  for (const f of ficheiros) apagarFicheiroTarefa(f.ficheiro);
   await registarLog(req, 'apagar', 'turma', turma.id, `Apagou a turma "${turma.nome}" (${turma.ano_letivo}).`);
   req.flash('sucesso', `Turma ${turma.nome} apagada.`);
   res.redirecionar('/admin/turmas');

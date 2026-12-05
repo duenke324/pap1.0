@@ -9,7 +9,7 @@
 // o aluno tem de ser membro do canal/grupo).
 const { get, post } = require('../src/lib/servidor');
 const { todos, um, executar } = require('../src/db');
-const { h } = require('../src/lib/util');
+const { h, dataValida } = require('../src/lib/util');
 const { pagina, vazio, icone, avatarHtml, azulejoEquipa } = require('./vistas');
 const { canalAcessivel, arvoreDoUtilizador } = require('./rotas');
 const { guardarFicheiroTarefa, apagarFicheiroTarefa, enviarFicheiroTarefa, ACEITES } = require('./ficheiros');
@@ -263,7 +263,8 @@ post('/tarefas', async (req, res) => {
   let erro = '';
   if (!canal) erro = 'Escolha o canal ou grupo.';
   else if (!titulo) erro = 'Escreva o título da tarefa.';
-  else if (data && (!/^\d{4}-\d{2}-\d{2}$/.test(data) || !/^\d{2}:\d{2}$/.test(hora) || Number.isNaN(Date.parse(`${data}T${hora}`)))) erro = 'A data limite não é válida.';
+  // (Date.parse aceitava 31 de fevereiro e passava-o para março: valida-se o dia e a hora a sério)
+  else if (data && (!dataValida(data) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(hora))) erro = 'A data limite não é válida.';
   else if (pontos !== null && (!Number.isInteger(pontos) || pontos < 1 || pontos > 1000)) erro = 'Os pontos têm de ser um número inteiro entre 1 e 1000.';
   if (erro) {
     req.flash('erro', erro);

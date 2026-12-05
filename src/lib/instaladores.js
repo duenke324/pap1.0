@@ -101,10 +101,12 @@ foreach ($at in $atalhos) {
 }
 
 # Desinstalar: apaga os atalhos e esta pasta
+# (Plica põe o texto entre plicas e duplica as que tiver: um nome como "Escola D'Arte" não estraga o script)
+function Plica([string]$t) { "'" + $t.Replace("'", "''") + "'" }
 $desinstalar = @"
-Remove-Item -LiteralPath (Join-Path '$ambiente' '$nome.lnk'), (Join-Path '$ambiente' 'Conversas - $nome.lnk') -ErrorAction SilentlyContinue
-Remove-Item -LiteralPath '$menu' -Recurse -Force -ErrorAction SilentlyContinue
-Remove-Item -LiteralPath '$pasta' -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath (Join-Path $(Plica $ambiente) $(Plica "$nome.lnk")), (Join-Path $(Plica $ambiente) $(Plica "Conversas - $nome.lnk")) -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $(Plica $menu) -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $(Plica $pasta) -Recurse -Force -ErrorAction SilentlyContinue
 "@
 Set-Content -LiteralPath (Join-Path $pasta 'desinstalar.ps1') -Value $desinstalar -Encoding UTF8
 Novo-Atalho (Join-Path $menu "Desinstalar $nome.lnk") "$env:SystemRoot\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" "-NoProfile -ExecutionPolicy Bypass -File \`"$(Join-Path $pasta 'desinstalar.ps1')\`"" (Join-Path $pasta 'gestao.ico') "Desinstalar $nome"

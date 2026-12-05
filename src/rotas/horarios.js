@@ -164,28 +164,33 @@ post('/admin/turmas/:id/horario', async (req, res) => {
     aulas.push(aula);
   }
 
-  // 2) Conflitos com outras turmas (o mesmo professor ou a mesma sala ao mesmo tempo)
-  const outras = await todos(
-    `SELECT hr.professor_id, hr.sala, hr.dia_semana, hr.hora_inicio, t.nome AS turma
-       FROM horario hr JOIN turmas t ON t.id = hr.turma_id WHERE hr.turma_id <> ? AND hr.ativo = 1`,
-    turma.id
-  );
-  for (const a of aulas) {
-    const quando = `${DIAS_SEMANA[a.dia].toLowerCase()} às ${a.hora_inicio}`;
-    for (const o of outras) {
-      if (o.dia_semana !== a.dia || o.hora_inicio !== a.hora_inicio) continue;
-      if (a.professor_id && o.professor_id === a.professor_id) {
-        erros.push(`${professores.get(a.professor_id)} já tem aula com a turma ${o.turma} à ${quando}.`);
-      }
-      if (a.sala && o.sala && o.sala.toLowerCase() === a.sala.toLowerCase()) {
-        erros.push(`A sala ${a.sala} já está ocupada pela turma ${o.turma} à ${quando}.`);
-      }
-    }
-  }
   if (erros.length) return res.json({ ok: false, erros: [...new Set(erros)] }, 422);
 
-  // 3) Gravar. As aulas com faltas ou sumários não são apagadas: ficam inativas para manter o histórico.
-  const resumo = await transacao(async (tx) => {
+  // 2) e 3) numa só transação. Primeiro bloqueiam-se as turmas da escola (FOR UPDATE): se duas pessoas
+  // guardarem horários ao mesmo tempo, a segunda espera e vê as aulas da primeira ao procurar conflitos.
+  const resultado = await transacao(async (tx) => {
+    await tx.todos('SELECT id FROM turmas FOR UPDATE');
+    // 2) Conflitos com outras turmas (o mesmo professor ou a mesma sala ao mesmo tempo)
+    const outras = await tx.todos(
+      `SELECT hr.professor_id, hr.sala, hr.dia_semana, hr.hora_inicio, t.nome AS turma
+         FROM horario hr JOIN turmas t ON t.id = hr.turma_id WHERE hr.turma_id <> ? AND hr.ativo = 1`,
+      turma.id
+    );
+    for (const a of aulas) {
+      const quando = `${DIAS_SEMANA[a.dia].toLowerCase()} às ${a.hora_inicio}`;
+      for (const o of outras) {
+        if (o.dia_semana !== a.dia || o.hora_inicio !== a.hora_inicio) continue;
+        if (a.professor_id && o.professor_id === a.professor_id) {
+          erros.push(`${professores.get(a.professor_id)} já tem aula com a turma ${o.turma} à ${quando}.`);
+        }
+        if (a.sala && o.sala && o.sala.toLowerCase() === a.sala.toLowerCase()) {
+          erros.push(`A sala ${a.sala} já está ocupada pela turma ${o.turma} à ${quando}.`);
+        }
+      }
+    }
+    if (erros.length) return { erros: [...new Set(erros)] };
+
+    // 3) Gravar. As aulas com faltas ou sumários não são apagadas: ficam inativas para manter o histórico.
     const existentes = await tx.todos(
       `SELECT hr.*, (SELECT COUNT(*) FROM faltas f WHERE f.horario_id = hr.id)
                     + (SELECT COUNT(*) FROM licoes l WHERE l.horario_id = hr.id) AS historico
@@ -235,8 +240,10 @@ post('/admin/turmas/:id/horario', async (req, res) => {
       else await tx.executar('DELETE FROM horario WHERE id = ?', e.id);
       retiradas++;
     }
-    return { criadas, retiradas, total: aulas.length };
+    return { resumo: { criadas, retiradas, total: aulas.length } };
   });
+  if (resultado.erros) return res.json({ ok: false, erros: resultado.erros }, 422);
+  const { resumo } = resultado;
 
   req.flash('sucesso', `Horário da turma ${turma.nome} guardado: ${resumo.total} tempo(s) por semana.`);
   res.json({ ok: true, ...resumo });

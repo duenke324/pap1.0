@@ -10,7 +10,7 @@
 //   /escolas          lista das escolas (aparece quando há mais do que uma e o browser ainda não escolheu)
 //   /<codigo>/…       endereços de cada escola (/epmontijo/login); /escola/<codigo> continua a levar para lá
 const fs = require('node:fs');
-const { get, post, renovarSessao, terminarSessao, acrescentarCookie } = require('../lib/servidor');
+const { get, post, renovarSessao, terminarSessao, terminarSessoesGestor, acrescentarCookie } = require('../lib/servidor');
 const { plataforma, escolasAtivas, escolaPorCodigo } = require('../db');
 const { documento, paginaEntrada, mensagensFlash, icone, LOGO } = require('../vistas/layout');
 const {
@@ -22,7 +22,7 @@ const {
   alunosPorTurma,
   gerarPasswordsAlunos,
 } = require('../lib/escolas');
-const { h, gerarHash, verificarPassword, formatarData, hoje, iniciais } = require('../lib/util');
+const { h, gerarHash, verificarPassword, formatarData, hoje, iniciais, MAX_PASSWORD } = require('../lib/util');
 const { pdfPalavrasPasse } = require('../lib/pdf');
 const { APP_URL } = require('../lib/email');
 const { instaladorAtalho, pacoteServidor } = require('../lib/instaladores');
@@ -200,11 +200,12 @@ post('/plataforma/login/codigo', async (req, res) => {
 post('/plataforma/login', async (req, res) => {
   const username = String(req.corpo.username || '').trim();
   const chave = seguranca.chaveLogin('plataforma', username);
-  const espera = await seguranca.minutosBloqueado(chave);
+  const espera = await seguranca.minutosBloqueado(chave, req);
   if (espera) return res.html(paginaLoginPlataforma(req, { username, erro: seguranca.mensagemBloqueio(espera) }), 429);
   const gestor = await plataforma.um('SELECT * FROM gestores WHERE username = ?', username);
-  if (!gestor || !verificarPassword(String(req.corpo.password || ''), gestor.password_hash)) {
-    return res.html(paginaLoginPlataforma(req, { username, erro: seguranca.mensagemFalha(await seguranca.registarFalha(chave)) }), 401);
+  const certa = await verificarPassword(String(req.corpo.password || ''), gestor?.password_hash);
+  if (!gestor || !certa) {
+    return res.html(paginaLoginPlataforma(req, { username, erro: seguranca.mensagemFalha(await seguranca.registarFalha(chave, req)) }), 401);
   }
   await seguranca.limparFalhas(chave);
   if (gestor.email) {
@@ -457,7 +458,13 @@ function cartaoCodigoEmail(req) {
             <label>${email ? 'Mudar para outro email' : 'Email'} <input name="email" type="email" maxlength="120" required></label>
             <button class="pf-botao pf-botao-sec">Enviar código de confirmação</button>
           </form>
-          ${email ? '<form method="post" action="/plataforma/conta/email/desligar" class="pf-form"><button class="pf-botao pf-botao-sec">Desligar o código de entrada</button></form>' : ''}`
+          ${
+            email
+              ? `<form method="post" action="/plataforma/conta/email/desligar" class="pf-form">
+                  <label>Palavra-passe (para confirmar) <input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
+                  <button class="pf-botao pf-botao-sec">Desligar o código de entrada</button></form>`
+              : ''
+          }`
     }
   </section>`;
 }
@@ -503,6 +510,12 @@ post('/plataforma/conta/email/confirmar', async (req, res) => {
 
 post('/plataforma/conta/email/desligar', async (req, res) => {
   if (exigirPasswordPropria(req, res)) return;
+  const gestor = await plataforma.um('SELECT password_hash FROM gestores WHERE id = ?', req.gestor.id);
+  if (!(await verificarPassword(String(req.corpo.password || ''), gestor?.password_hash))) {
+    await seguranca.registarFalha(seguranca.chaveLogin('plataforma', req.gestor.username), req);
+    req.flash('erro', 'A palavra-passe não está certa. O código de entrada continua ligado.');
+    return res.redirecionar('/plataforma/conta');
+  }
   await plataforma.executar('UPDATE gestores SET email = NULL WHERE id = ?', req.gestor.id);
   req.flash('sucesso', 'Código de entrada desligado.');
   res.redirecionar('/plataforma/conta');
@@ -649,16 +662,28 @@ post('/plataforma/escolas/:id/password', async (req, res) => {
 post('/plataforma/password', async (req, res) => {
   const gestor = await plataforma.um('SELECT * FROM gestores WHERE id = ?', req.gestor.id);
   const nova = String(req.corpo.nova || '');
+  // A palavra-passe atual errada conta como uma tentativa de login errada: ao fim de 5, a sessão termina
+  const chave = seguranca.chaveLogin('plataforma', gestor.username);
   let erro = '';
-  if (!verificarPassword(String(req.corpo.atual || ''), gestor.password_hash)) erro = 'A palavra-passe atual não está certa.';
-  else if (nova.length < 8) erro = 'A palavra-passe nova deve ter pelo menos 8 caracteres.';
+  if (!(await verificarPassword(String(req.corpo.atual || ''), gestor.password_hash))) {
+    const falha = await seguranca.registarFalha(chave, req);
+    if (falha.bloqueada) {
+      await terminarSessao(req);
+      return res.html(paginaLoginPlataforma(req, { username: gestor.username, erro: seguranca.mensagemBloqueio(seguranca.MINUTOS_BLOQUEIO) }), 429);
+    }
+    erro = seguranca.mensagemFalha(falha, 'A palavra-passe atual não está certa.');
+  } else if (nova.length < 8) erro = 'A palavra-passe nova deve ter pelo menos 8 caracteres.';
+  else if (nova.length > MAX_PASSWORD) erro = `A palavra-passe não pode ter mais de ${MAX_PASSWORD} caracteres.`;
   else if (nova !== String(req.corpo.confirmar || '')) erro = 'As palavras-passe não coincidem.';
-  else if (verificarPassword(nova, gestor.password_hash)) erro = 'Escolha uma palavra-passe diferente da atual.';
+  else if (await verificarPassword(nova, gestor.password_hash)) erro = 'Escolha uma palavra-passe diferente da atual.';
 
   if (erro) req.flash('erro', erro);
   else {
+    await seguranca.limparFalhas(chave);
     await plataforma.executar('UPDATE gestores SET password_hash = ?, deve_redefinir_password = 0 WHERE id = ?', gerarHash(nova), gestor.id);
-    req.flash('sucesso', 'Palavra-passe alterada.');
+    // As sessões abertas noutros computadores terminam (esta continua)
+    await terminarSessoesGestor(gestor.id, req.sessao.token);
+    req.flash('sucesso', 'Palavra-passe alterada. As sessões abertas noutros computadores terminaram.');
   }
   // (na troca obrigatória do primeiro acesso volta-se às escolas; senão, fica-se na página da conta)
   res.redirecionar(gestor.deve_redefinir_password ? '/plataforma' : '/plataforma/conta');
@@ -804,7 +829,7 @@ function cartaoInstaladores(escola, { destaque = false } = {}) {
           <h3>Servidor completo <small>Windows · .zip</small></h3>
           <p class="pf-suave pf-pequeno">Para a escola ter o seu próprio servidor: a aplicação, o Node e só os dados desta escola
             (alunos, turmas, faltas, fotografias…). Precisa do XAMPP no PC da escola. Demora alguns segundos a preparar.</p>
-          <a class="pf-botao-sec" href="${base}/servidor" download>${iconePf('descarregar')}<span>Descarregar servidor</span></a>
+          <a class="pf-botao pf-botao-sec" href="${base}/servidor" download>${iconePf('descarregar')}<span>Descarregar servidor</span></a>
         </article>
       </div>
       <p class="pf-suave pf-pequeno">O atalho usa os endereços desta instalação (${h(APP_URL)}). Para funcionar noutros computadores, o servidor

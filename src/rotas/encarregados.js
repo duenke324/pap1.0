@@ -1,7 +1,7 @@
 // Painel do Administrador: contas de acesso dos encarregados de educação.
 // Geridas a partir da ficha do aluno (cartão "Conta do encarregado de educação"):
 // criar uma conta nova, associar uma conta que já existe (irmãos), desassociar e repor a palavra-passe.
-const { post } = require('../lib/servidor');
+const { post, terminarSessoesDe } = require('../lib/servidor');
 const { um, todos, executar, transacao } = require('../db');
 const { registarLog } = require('../lib/auditoria');
 const { h, gerarHash, gerarPasswordTemporaria } = require('../lib/util');
@@ -205,6 +205,8 @@ post('/admin/alunos/:id/encarregado/password', async (req, res) => {
       gerarHash(password),
       aluno.encarregado_id
     );
+    const ee = await um('SELECT utilizador_id FROM encarregados WHERE id = ?', aluno.encarregado_id);
+    if (ee?.utilizador_id) await terminarSessoesDe(ee.utilizador_id);
     await registarLog(req, 'editar', 'encarregado', aluno.id, `Repôs a palavra-passe do encarregado "${aluno.ee_nome}" (código ${aluno.ee_codigo}).`);
     req.flash('sucesso', `Palavra-passe de ${aluno.ee_nome} reposta. Código: ${aluno.ee_codigo} · Nova palavra-passe temporária: ${password} (anote-a agora — não vai voltar a ser mostrada).`);
   }

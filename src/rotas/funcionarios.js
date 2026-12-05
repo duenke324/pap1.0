@@ -1,7 +1,8 @@
 // Painel do Administrador: gestão de outros funcionários (pessoal não-docente)
-const { get, post } = require('../lib/servidor');
+const { get, post, terminarSessoesDe } = require('../lib/servidor');
 const { todos, um, executar, transacao } = require('../db');
 const { pagina, vazio } = require('../vistas/layout');
+const { emailEmUso } = require('../lib/contas');
 const { h, gerarHash, iniciais, emailInstitucionalValido, dominioEmail, CARGOS_FUNCIONARIO } = require('../lib/util');
 const { registarLog } = require('../lib/auditoria');
 
@@ -37,6 +38,7 @@ async function lerFormularioFuncionario(corpo, funcionario = null) {
   }
   if (!(dados.cargo in CARGOS_FUNCIONARIO)) erros.cargo = 'Escolha um cargo.';
   if (dados.email && !emailInstitucionalValido(dados.email)) erros.email = `O email tem de acabar em @${dominioEmail()}.`;
+  else if (await emailEmUso(dados.email, { tabela: 'funcionarios', id: funcionario?.id })) erros.email = 'Este email já pertence a outra pessoa da escola.';
   if (dados.contacto && !/^\+?[\d\s]{9,20}$/.test(dados.contacto)) erros.contacto = 'Contacto inválido (ex.: 912 345 678).';
   if (!funcionario && dados.password.length < 6) erros.password = 'A palavra-passe deve ter pelo menos 6 caracteres.';
   if (funcionario && dados.password && dados.password.length < 6) erros.password = 'A palavra-passe deve ter pelo menos 6 caracteres.';
@@ -263,6 +265,8 @@ post('/admin/funcionarios/:id/editar', async (req, res) => {
         gerarHash(dados.password),
         f.utilizador_id
       );
+      // Quem estava dentro da conta com a palavra-passe antiga sai
+      await terminarSessoesDe(f.utilizador_id, { executor: tx });
     }
   });
 

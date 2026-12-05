@@ -200,6 +200,7 @@ async function reporPasswordDirecao(escola) {
     const admin = await um(`SELECT id, username FROM utilizadores WHERE papel = 'admin' ORDER BY (username = ?) DESC, id LIMIT 1`, USERNAME_DIRECAO);
     if (!admin) return null;
     await executar('UPDATE utilizadores SET password_hash = ?, deve_redefinir_password = 1 WHERE id = ?', gerarHash(password), admin.id);
+    await executar(`DELETE FROM sessoes WHERE JSON_VALUE(dados, '$.utilizadorId') = ?`, String(admin.id));
     return { username: admin.username, password };
   });
 }

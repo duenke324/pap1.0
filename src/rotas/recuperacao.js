@@ -15,7 +15,7 @@ const { um, executar, transacao } = require('../db');
 const { paginaEntrada, mensagensFlash } = require('../vistas/layout');
 const { enviarEmail, ligacaoDaEscola } = require('../lib/email');
 const { escolaAtual } = require('../lib/contexto');
-const { h, gerarHash } = require('../lib/util');
+const { h, gerarHash, MAX_PASSWORD } = require('../lib/util');
 
 const VALIDADE_MINUTOS = 60;
 const MAX_PEDIDOS_POR_HORA = 3;
@@ -64,6 +64,20 @@ post('/recuperar-password', async (req, res) => {
   const username = String(req.corpo.username || '').trim().slice(0, 50);
   if (!username) return res.html(paginaPedido(req, { erro: 'Indique o seu número de processo ou código.' }), 422);
 
+  // O trabalho (procurar a conta, gravar o pedido e enviar o email) é feito depois de responder:
+  // assim a resposta demora o mesmo exista ou não a conta, e o tempo não denuncia quais existem.
+  enviarLigacao(username).catch((e) => console.error('Erro na recuperação da palavra-passe:', e.message));
+
+  // A resposta é sempre a mesma, exista ou não a conta e tenha ou não email:
+  // de outro modo esta página servia para descobrir que números de processo existem.
+  req.flash(
+    'sucesso',
+    'Se a conta existir e tiver um email registado, enviámos uma ligação para escolher uma palavra-passe nova. Verifique o email (e a pasta de spam). Se não receber nada, contacte a secretaria.'
+  );
+  res.redirecionar('/login');
+});
+
+async function enviarLigacao(username) {
   const conta = await contaComEmails(username);
   const destinatarios = conta ? [...new Set([conta.email, conta.email_encarregado].filter(Boolean))] : [];
 
@@ -97,15 +111,7 @@ post('/recuperar-password', async (req, res) => {
       });
     }
   }
-
-  // A resposta é sempre a mesma, exista ou não a conta e tenha ou não email:
-  // de outro modo esta página servia para descobrir que números de processo existem.
-  req.flash(
-    'sucesso',
-    'Se a conta existir e tiver um email registado, enviámos uma ligação para escolher uma palavra-passe nova. Verifique o email (e a pasta de spam). Se não receber nada, contacte a secretaria.'
-  );
-  res.redirecionar('/login');
-});
+}
 
 // ---------- Escolher a palavra-passe nova (a partir da ligação do email) ----------
 function pedidoValido(token) {
@@ -159,6 +165,7 @@ post('/recuperar-password/:token', async (req, res) => {
   const password = String(req.corpo.password || '');
   let erro = '';
   if (password.length < 6) erro = 'A palavra-passe deve ter pelo menos 6 caracteres.';
+  else if (password.length > MAX_PASSWORD) erro = `A palavra-passe não pode ter mais de ${MAX_PASSWORD} caracteres.`;
   else if (password !== String(req.corpo.confirmar || '')) erro = 'As palavras-passe não coincidem.';
   if (erro) return res.html(paginaNovaPassword(pedido, token, erro), 422);
 

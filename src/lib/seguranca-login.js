@@ -18,10 +18,43 @@ const MINUTOS_BLOQUEIO = 15;
 const MINUTOS_CODIGO = 10;
 const MAX_TENTATIVAS_CODIGO = 5;
 
+// 3. Limite por endereço IP: quem experimenta muitas contas diferentes a partir do mesmo computador
+//    (MAX_FALHAS_IP palavras-passe erradas em MINUTOS_BLOQUEIO minutos, em qualquer conta) fica bloqueado
+//    esse tempo, mesmo nunca errando 5 vezes na mesma conta. Fica só em memória (recomeça se o servidor reiniciar).
+const MAX_FALHAS_IP = Number(process.env.MAX_FALHAS_IP) || 30;
+const falhasPorIp = new Map(); // ip -> lista de instantes (ms) das falhas recentes
+
+const ipDe = (req) => String(req?.socket?.remoteAddress || '');
+function falhasRecentesIp(ip) {
+  const limite = Date.now() - MINUTOS_BLOQUEIO * 60 * 1000;
+  const lista = (falhasPorIp.get(ip) || []).filter((t) => t > limite);
+  if (lista.length) falhasPorIp.set(ip, lista);
+  else falhasPorIp.delete(ip);
+  return lista;
+}
+function minutosBloqueadoIp(req) {
+  const lista = falhasRecentesIp(ipDe(req));
+  if (lista.length < MAX_FALHAS_IP) return 0;
+  return Math.max(1, Math.ceil((lista[lista.length - MAX_FALHAS_IP] + MINUTOS_BLOQUEIO * 60 * 1000 - Date.now()) / 60000));
+}
+function registarFalhaIp(req) {
+  const ip = ipDe(req);
+  if (!ip) return;
+  const lista = falhasRecentesIp(ip);
+  lista.push(Date.now());
+  falhasPorIp.set(ip, lista.slice(-MAX_FALHAS_IP * 2));
+}
+setInterval(() => {
+  for (const ip of falhasPorIp.keys()) falhasRecentesIp(ip);
+}, 10 * 60 * 1000).unref();
+
 const chaveLogin = (...partes) => partes.map((p) => String(p ?? '').trim().toLowerCase()).join(':').slice(0, 200);
 
 // Minutos que faltam para a conta ser desbloqueada (0 = não está bloqueada)
-async function minutosBloqueado(chave) {
+// Com `req`, conta também o bloqueio do endereço IP
+async function minutosBloqueado(chave, req = null) {
+  const doIp = req ? minutosBloqueadoIp(req) : 0;
+  if (doIp) return doIp;
   const linha = await plataforma.um(
     'SELECT CEIL(TIMESTAMPDIFF(SECOND, NOW(), bloqueado_ate) / 60) AS minutos FROM tentativas_login WHERE chave = ? AND bloqueado_ate > NOW()',
     chave
@@ -31,7 +64,8 @@ async function minutosBloqueado(chave) {
 
 // Regista uma palavra-passe errada. Devolve { bloqueada, restantes }.
 // Falhas com mais de MINUTOS_BLOQUEIO minutos já não contam (recomeça do zero).
-async function registarFalha(chave) {
+async function registarFalha(chave, req = null) {
+  if (req) registarFalhaIp(req);
   const atual = await plataforma.um(
     `SELECT falhas, (atualizado_em < NOW() - INTERVAL ? MINUTE OR bloqueado_ate IS NOT NULL) AS antiga FROM tentativas_login WHERE chave = ?`,
     MINUTOS_BLOQUEIO,
@@ -111,6 +145,7 @@ function textoEmailCodigo(codigo, { nome, para = 'entrar', escola }) {
 
 module.exports = {
   MAX_FALHAS,
+  MAX_FALHAS_IP,
   MINUTOS_BLOQUEIO,
   MINUTOS_CODIGO,
   chaveLogin,

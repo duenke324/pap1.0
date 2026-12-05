@@ -3,6 +3,48 @@
 Tudo o que mudou no Sistema de Gestão Escolar, da versão mais recente para a mais antiga.
 Cada vez que algo é atualizado no GitHub, acrescenta-se aqui uma entrada.
 
+## [1.11.0] — 2026-12-05
+
+Correções de uma auditoria de segurança e de erros.
+
+### Segurança
+- **CSRF**: um formulário enviado (POST) só é aceite se o browser indicar que vem do próprio site (`Origin` ou, na
+  falta dele, `Referer`). Pedidos sem nenhum dos dois ou com `Origin: null` passam a ser recusados.
+- **Palavras-passe**: a verificação passou a ser assíncrona (vários logins ao mesmo tempo já não bloqueiam o
+  servidor) e há um máximo de 128 caracteres. Uma conta que não existe demora o mesmo tempo a responder.
+- **Limite por endereço IP**: 30 palavras-passe erradas em 15 minutos, em quaisquer contas, bloqueiam esse IP durante
+  15 minutos (além do bloqueio de cada conta ao fim de 5).
+- **Fim das sessões quando a palavra-passe muda**: quando a direção muda ou repõe a palavra-passe de um professor,
+  funcionário, aluno ou encarregado; quando o administrador geral repõe a da direção; e quando o administrador geral
+  muda a sua (as outras sessões dele terminam).
+- **Palavra-passe do administrador geral**: errar a atual conta como tentativa de login (ao fim de 5, sessão terminada).
+- **Desligar o código de entrada por email** (direção e administrador geral) pede a palavra-passe.
+- **Recuperar a palavra-passe**: o pedido é tratado depois de responder, para o tempo de resposta não revelar se a
+  conta existe.
+- **Fotografias dos alunos**: o pessoal não-docente deixou de as poder abrir.
+- **Instalador da app**: o `desinstalar.ps1` já não se estraga com nomes de escola com plica (ex.: "D'Arte").
+
+### Corrigido
+- **Emails repetidos**: o mesmo email em duas pessoas da escola (professor, aluno ou funcionário) dava erro 500; agora
+  aparece uma mensagem no formulário. Na Conversas, um email em duas contas já não entra "numa delas ao calhas".
+- **Contas de faltas**: as estatísticas do aluno, os avisos do diretor de turma e a assiduidade do painel da direção
+  contavam faltas de uma turma antiga de quem mudou de turma.
+- **Avisos de faltas por módulo**: mudar o módulo de uma lição já dada volta a verificar os avisos; e um aviso só fica
+  marcado como enviado se o email sair (se o servidor de email falhar, é tentado outra vez).
+- **Justificativos**: dois envios ao mesmo tempo para as mesmas faltas já não criam dois pedidos.
+- **Horários**: duas pessoas a guardar horários ao mesmo tempo já não conseguem pôr o mesmo professor ou sala em duas
+  turmas à mesma hora.
+- **Tarefas (Conversas)**: datas como 31 de fevereiro ou horas como 25:00 passam a ser recusadas.
+- **Ficheiros esquecidos**: apagar um aluno apaga também os seus justificativos e entregas de tarefas; apagar uma
+  turma apaga os enunciados e entregas das tarefas dos canais dela.
+- Botão "Descarregar servidor" do painel da plataforma com o estilo certo.
+
+### Alterado
+- **Compatível com MySQL 8**: as colunas novas, a função `escola_atual()` e os gatilhos são criados sem a sintaxe que
+  só o MariaDB aceita, e o `ONLY_FULL_GROUP_BY` é desligado nas ligações da aplicação.
+- Até 5 ligações à base de dados por escola (eram 10), e as paradas fecham ao fim de 1 minuto.
+- Testes novos (`auditoria.test.js`): 41 no total.
+
 ## [1.10.1] — 2026-11-22
 
 ### Novo

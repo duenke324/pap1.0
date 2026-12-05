@@ -62,8 +62,25 @@ async function registarJustificativo({ alunoId, utilizadorId, faltas, ids, motiv
   } catch (e) {
     return { erro: e.message };
   }
+  let conflito = false;
   try {
     await transacao(async (tx) => {
+      // Volta a confirmar dentro da transação, com as faltas bloqueadas (FOR UPDATE): se dois pedidos
+      // para as mesmas faltas chegarem ao mesmo tempo, o segundo espera pelo primeiro e depois é recusado
+      const marcas = ids.map(() => '?').join(', ');
+      const livres = await tx.todos(
+        `SELECT f.id FROM faltas f
+          WHERE f.id IN (${marcas}) AND f.aluno_id = ? AND f.justificada = 0
+            AND NOT EXISTS (SELECT 1 FROM justificativo_faltas jf JOIN justificativos j ON j.id = jf.justificativo_id
+                             WHERE jf.falta_id = f.id AND j.estado = 'pendente')
+          FOR UPDATE`,
+        ...ids,
+        alunoId
+      );
+      if (livres.length !== ids.length) {
+        conflito = true;
+        return;
+      }
       const j = await tx.executar(
         'INSERT INTO justificativos (aluno_id, enviado_por, motivo, ficheiro) VALUES (?, ?, ?, ?)',
         alunoId,
@@ -78,6 +95,10 @@ async function registarJustificativo({ alunoId, utilizadorId, faltas, ids, motiv
   } catch (e) {
     apagarFicheiroJustificativo(ficheiro); // a BD não mudou: o ficheiro não pode ficar sem dono
     throw e;
+  }
+  if (conflito) {
+    apagarFicheiroJustificativo(ficheiro);
+    return { erro: 'Algumas das faltas escolhidas já foram justificadas ou já têm um justificativo à espera de validação.' };
   }
   return { quantas: ids.length };
 }

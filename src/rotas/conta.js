@@ -10,7 +10,7 @@
 const { get, post, terminarSessao } = require('../lib/servidor');
 const { um, executar } = require('../db');
 const { pagina, paginaEntrada } = require('../vistas/layout');
-const { h, verificarPassword, gerarHash } = require('../lib/util');
+const { h, verificarPassword, gerarHash, MAX_PASSWORD } = require('../lib/util');
 const { escolaAtual, contextoAtual } = require('../lib/contexto');
 const { registarLog } = require('../lib/auditoria');
 const { chaveLogin, registarFalha, limparFalhas, mensagemFalha, mensagemBloqueio, MINUTOS_BLOQUEIO } = require('../lib/seguranca-login');
@@ -60,8 +60,8 @@ post('/conta/password', async (req, res) => {
   const conta = await um('SELECT password_hash FROM utilizadores WHERE id = ?', req.utilizador.id);
   const chave = chaveLogin(escolaAtual().id, req.utilizador.username);
 
-  if (!verificarPassword(atual, conta.password_hash)) {
-    const falha = await registarFalha(chave);
+  if (!(await verificarPassword(atual, conta.password_hash))) {
+    const falha = await registarFalha(chave, req);
     if (falha.bloqueada) {
       // Demasiadas tentativas: a conta fica bloqueada e esta sessão termina
       await terminarSessao(req);
@@ -81,6 +81,7 @@ post('/conta/password', async (req, res) => {
 
   let erro = '';
   if (nova.length < MINIMO) erro = `A palavra-passe nova deve ter pelo menos ${MINIMO} caracteres.`;
+  else if (nova.length > MAX_PASSWORD) erro = `A palavra-passe nova não pode ter mais de ${MAX_PASSWORD} caracteres.`;
   else if (nova !== String(req.corpo.confirmar || '')) erro = 'As palavras-passe novas não coincidem.';
   else if (nova === atual) erro = 'Escolha uma palavra-passe diferente da atual.';
   if (erro) return paginaConta(req, res, { erro }, 422);

@@ -4,7 +4,7 @@ const path = require('node:path');
 const { pastaBase } = require('./lib/recursos');
 const { get, post, criarServidor, renovarSessao, terminarSessao, enviarFicheiro, guardarSessao } = require('./lib/servidor');
 const { um, todos, executar, plataforma, escolasAtivas, CONFIG, pastaFotos } = require('./db');
-const { verificarPassword, gerarHash, h } = require('./lib/util');
+const { verificarPassword, gerarHash, h, MAX_PASSWORD } = require('./lib/util');
 const { paginaEntrada, mensagensFlash } = require('./vistas/layout');
 const { semearSeVazia } = require('./seed');
 const { correrNoContexto, escolaAtual, contextoAtual } = require('./lib/contexto');
@@ -186,12 +186,13 @@ post('/login', async (req, res) => {
   const password = String(req.corpo.password || '');
   // Conta bloqueada por várias palavras-passe erradas (ver lib/seguranca-login.js)
   const chave = chaveLogin(escolaAtual().id, username);
-  const espera = await minutosBloqueado(chave);
+  const espera = await minutosBloqueado(chave, req);
   if (espera) return res.html(await paginaLogin(req, { username, erro: mensagemBloqueio(espera) }), 429);
 
   const utilizador = await um('SELECT * FROM utilizadores WHERE username = ?', username);
-  if (!utilizador || !verificarPassword(password, utilizador.password_hash)) {
-    return res.html(await paginaLogin(req, { username, erro: mensagemFalha(await registarFalha(chave)) }), 401);
+  const certa = await verificarPassword(password, utilizador?.password_hash);
+  if (!utilizador || !certa) {
+    return res.html(await paginaLogin(req, { username, erro: mensagemFalha(await registarFalha(chave, req)) }), 401);
   }
   await limparFalhas(chave);
 
@@ -295,11 +296,12 @@ post('/definir-password', async (req, res) => {
 
   let erro = '';
   if (password.length < 6) erro = 'A palavra-passe deve ter pelo menos 6 caracteres.';
+  else if (password.length > MAX_PASSWORD) erro = `A palavra-passe não pode ter mais de ${MAX_PASSWORD} caracteres.`;
   else if (password !== confirmar) erro = 'As palavras-passe não coincidem.';
   else {
     // Não pode voltar a ficar com a palavra-passe temporária que lhe foi atribuída
     const atual = await um('SELECT password_hash FROM utilizadores WHERE id = ?', req.utilizador.id);
-    if (verificarPassword(password, atual.password_hash)) {
+    if (await verificarPassword(password, atual.password_hash)) {
       erro = 'Escolha uma palavra-passe diferente da que lhe foi atribuída.';
     }
   }
@@ -368,6 +370,8 @@ get('/offline.html', (req, res) => {
 // Um aluno só pode ver a sua própria fotografia; um encarregado, só as dos seus educandos.
 get('/fotos/:ficheiro', async (req, res) => {
   const ficheiro = path.basename(req.params.ficheiro);
+  // O pessoal não-docente não tem nenhuma página com fotografias de alunos
+  if (req.utilizador.papel === 'funcionario') return paginaErro(req, res, 403);
   if (req.utilizador.papel === 'aluno' && req.aluno?.fotografia !== ficheiro) return paginaErro(req, res, 403);
   if (req.utilizador.papel === 'encarregado') {
     const educando = await um('SELECT 1 FROM alunos WHERE encarregado_id = ? AND fotografia = ?', req.encarregado?.id ?? 0, ficheiro);

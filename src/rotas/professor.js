@@ -60,7 +60,7 @@ async function avisosDeFaltas(professorId) {
             (SELECT COUNT(*) FROM licoes l JOIN horario hr ON hr.id = l.horario_id
               WHERE hr.turma_id = t.id AND hr.disciplina_id = d.id) AS aulas,
             (SELECT COUNT(*) FROM faltas f JOIN horario hr ON hr.id = f.horario_id
-              WHERE f.aluno_id = a.id AND hr.disciplina_id = d.id AND f.tipo = 'presenca') AS faltas
+              WHERE f.aluno_id = a.id AND hr.turma_id = t.id AND hr.disciplina_id = d.id AND f.tipo = 'presenca') AS faltas
        FROM turmas t
        JOIN alunos a ON a.turma_id = t.id
        JOIN disciplinas d ON d.id IN (SELECT disciplina_id FROM horario WHERE turma_id = t.id AND ativo = 1)
@@ -798,6 +798,10 @@ post('/professor/aula', async (req, res) => {
     })
   );
 
+  // Módulo que a lição tinha antes (se mudar, as faltas que já existiam passam a contar para o módulo novo)
+  const anterior = await um('SELECT modulo_id FROM licoes WHERE horario_id = ? AND data = ?', aula.id, data);
+  const moduloMudou = Boolean(anterior) && (anterior.modulo_id ?? null) !== moduloId;
+
   let criadas = 0;
   const comFaltaNova = new Set();
   const novasPorAluno = new Map(); // alunoId → tipos de falta novos (para o email ao encarregado)
@@ -840,7 +844,13 @@ post('/professor/aula', async (req, res) => {
 
   // Email ao encarregado de cada aluno com falta nova (se tiver email e não tiver desligado os avisos)
   const encarregadosAvisados = await avisarFaltasNovas(novasPorAluno, { horarioId: aula.id, data });
-  // Chegou alguém a metade ou ao limite de faltas do módulo? Avisa por email (só uma vez por nível)
+  // Chegou alguém a metade ou ao limite de faltas do módulo? Avisa por email (só uma vez por nível).
+  // Se o módulo da lição mudou, verificam-se também os alunos que já tinham falta nesta aula.
+  if (moduloMudou) {
+    for (const f of await todos("SELECT aluno_id FROM faltas WHERE horario_id = ? AND data = ? AND tipo = 'presenca'", aula.id, data)) {
+      comFaltaNova.add(f.aluno_id);
+    }
+  }
   const avisados = await verificarAvisosFaltas([...comFaltaNova], moduloId);
 
   const partes = ['sumário'];

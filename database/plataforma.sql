@@ -32,8 +32,7 @@ CREATE TABLE IF NOT EXISTS escolas (
   ativa         TINYINT(1)   NOT NULL DEFAULT 1,
   criado_em     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE = InnoDB;
--- (bases de dados de antes da versão 1.5: acrescenta a coluna da foto)
-ALTER TABLE escolas ADD COLUMN IF NOT EXISTS foto VARCHAR(40) AFTER direcao_nome;
+-- (em bases de dados de antes da versão 1.5, a coluna da foto é acrescentada por src/db.js)
 
 -- Conta do gestor da plataforma (quem cria as escolas). Não é uma conta de nenhuma escola.
 -- deve_redefinir_password: fica a 1 na conta inicial; tem de ser trocada no primeiro acesso.
@@ -46,9 +45,8 @@ CREATE TABLE IF NOT EXISTS gestores (
   deve_redefinir_password TINYINT(1)   NOT NULL DEFAULT 0
 ) ENGINE = InnoDB;
 
--- Email do gestor, para o código de entrada (ver src/lib/seguranca-login.js). Só fica preenchido depois
--- de confirmado com um código enviado para lá.
-ALTER TABLE gestores ADD COLUMN IF NOT EXISTS email VARCHAR(120) AFTER nome;
+-- A coluna email do gestor (código de entrada, ver src/lib/seguranca-login.js) é acrescentada por src/db.js
+-- nas bases de dados antigas. Só fica preenchida depois de confirmada com um código enviado para lá.
 
 -- Palavras-passe erradas seguidas, por conta (chave = "<escola_id>:<utilizador>", "plataforma:<utilizador>"…).
 -- Ao fim de 5, a conta fica bloqueada 15 minutos (bloqueado_ate). Ver src/lib/seguranca-login.js.

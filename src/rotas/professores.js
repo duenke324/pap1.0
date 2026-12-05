@@ -1,7 +1,8 @@
 // Painel do Administrador: gestão de professores e de disciplinas
-const { get, post } = require('../lib/servidor');
+const { get, post, terminarSessoesDe } = require('../lib/servidor');
 const { todos, um, executar, transacao } = require('../db');
 const { pagina, vazio, grelhaHorario, botaoImprimir } = require('../vistas/layout');
+const { emailEmUso } = require('../lib/contas');
 const { h, gerarHash, comoLista, iniciais, emailInstitucionalValido, dominioEmail } = require('../lib/util');
 const { registarLog } = require('../lib/auditoria');
 
@@ -37,6 +38,7 @@ async function lerFormularioProfessor(corpo, professor = null) {
     erros.numero_processo = 'Já existe um utilizador com este número.';
   }
   if (dados.email && !emailInstitucionalValido(dados.email)) erros.email = `O email tem de acabar em @${dominioEmail()}.`;
+  else if (await emailEmUso(dados.email, { tabela: 'professores', id: professor?.id })) erros.email = 'Este email já pertence a outra pessoa da escola.';
   if (!professor && dados.password.length < 6) erros.password = 'A palavra-passe deve ter pelo menos 6 caracteres.';
   if (professor && dados.password && dados.password.length < 6) erros.password = 'A palavra-passe deve ter pelo menos 6 caracteres.';
 
@@ -287,6 +289,8 @@ post('/admin/professores/:id/editar', async (req, res) => {
         gerarHash(dados.password),
         p.utilizador_id
       );
+      // Quem estava dentro da conta com a palavra-passe antiga sai
+      await terminarSessoesDe(p.utilizador_id, { executor: tx });
     }
     await guardarDisciplinasProfessor(tx, p.id, dados.disciplinas);
   });

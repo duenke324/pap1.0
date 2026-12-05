@@ -75,10 +75,20 @@ function poolDaEscola(escolaId) {
       ...CONFIG,
       charset: 'utf8mb4',
       dateStrings: true, // datas chegam como texto 'AAAA-MM-DD' (sem problemas de fuso horário)
-      connectionLimit: 10,
+      // Até 5 ligações por escola, e as paradas fecham ao fim de 1 minuto (fica 1): com muitas escolas
+      // não se esgota o limite de ligações do servidor MySQL (151 por omissão)
+      connectionLimit: Number(process.env.DB_LIGACOES_POR_ESCOLA) || 5,
+      maxIdle: 1,
+      idleTimeout: 60 * 1000,
     });
     // (corre antes de qualquer consulta feita nesta ligação: o mysql2 executa-as por ordem)
-    pool.pool.on('connection', (ligacao) => ligacao.query(`SET @escola_id = ${id}`));
+    // O ONLY_FULL_GROUP_BY (ligado por omissão no MySQL 8) é desligado só nestas sessões.
+    pool.pool.on('connection', (ligacao) =>
+      ligacao.query(
+        `SET @escola_id = ${id}, SESSION sql_mode = REPLACE(REPLACE(REPLACE(@@SESSION.sql_mode,
+           'ONLY_FULL_GROUP_BY,', ''), ',ONLY_FULL_GROUP_BY', ''), 'ONLY_FULL_GROUP_BY', '')`
+      )
+    );
     pools.set(id, pool);
   }
   return pools.get(id);
@@ -123,6 +133,9 @@ async function prepararBaseDeDados() {
   const ligacao = await ligacaoDeAdministracao();
   try {
     await ligacao.query(fs.readFileSync(FICHEIRO_ESQUEMA_PLATAFORMA, 'utf8').replaceAll('gestao_escolar', bd));
+    // Colunas que vieram depois (bases de dados de versões anteriores)
+    await acrescentarColuna(ligacao, bd, 'escolas', 'foto', 'VARCHAR(40) AFTER direcao_nome');
+    await acrescentarColuna(ligacao, bd, 'gestores', 'email', 'VARCHAR(120) AFTER nome');
     const tipoTabela = async (base, nome) =>
       (await ligacao.query('SELECT TABLE_TYPE AS t FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?', [base, nome]))[0][0]?.t ||
       null;
@@ -271,15 +284,34 @@ async function acrescentarNovidades(ligacao, bd) {
     console.log(`Tabela nova na base de dados: tb_${t}`);
   }
   // Colunas novas em tabelas que já existiam
-  await ligacao.query("ALTER TABLE tb_canais ADD COLUMN IF NOT EXISTS tipo ENUM('canal','grupo') NOT NULL DEFAULT 'canal' AFTER nome");
-  await ligacao.query('ALTER TABLE tb_utilizadores ADD COLUMN IF NOT EXISTS email_codigo VARCHAR(120) AFTER nome');
-  await ligacao.query('ALTER TABLE tb_encarregados ADD COLUMN IF NOT EXISTS avisar_faltas TINYINT(1) NOT NULL DEFAULT 1 AFTER contacto');
+  await acrescentarColuna(ligacao, bd, 'tb_canais', 'tipo', "ENUM('canal','grupo') NOT NULL DEFAULT 'canal' AFTER nome");
+  await acrescentarColuna(ligacao, bd, 'tb_utilizadores', 'email_codigo', 'VARCHAR(120) AFTER nome');
+  await acrescentarColuna(ligacao, bd, 'tb_encarregados', 'avisar_faltas', 'TINYINT(1) NOT NULL DEFAULT 1 AFTER contacto');
+}
+
+// Acrescenta uma coluna se ainda não existir. ("ADD COLUMN IF NOT EXISTS" só existe no MariaDB:
+// assim a aplicação também arranca em MySQL 8.)
+async function acrescentarColuna(ligacao, bd, tabela, coluna, definicao) {
+  const [existe] = await ligacao.query(
+    'SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND COLUMN_NAME = ?',
+    [bd, tabela, coluna]
+  );
+  if (!existe.length) await ligacao.query(`ALTER TABLE \`${tabela}\` ADD COLUMN \`${coluna}\` ${definicao}`);
 }
 
 // Função escola_atual(), uma vista por tabela (com o nome antigo) e o gatilho que preenche o escola_id.
 // Volta a ser criado em cada arranque, para as vistas acompanharem colunas novas.
+// (O MySQL 8 não tem "CREATE OR REPLACE" para funções e gatilhos: só se criam se ainda faltarem.)
 async function criarVistas(ligacao, bd) {
-  await ligacao.query('CREATE OR REPLACE FUNCTION escola_atual() RETURNS INT UNSIGNED DETERMINISTIC NO SQL RETURN @escola_id');
+  const [funcao] = await ligacao.query(
+    "SELECT 1 FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = ? AND ROUTINE_NAME = 'escola_atual'",
+    [bd]
+  );
+  if (!funcao.length) {
+    await ligacao.query('CREATE FUNCTION escola_atual() RETURNS INT UNSIGNED DETERMINISTIC NO SQL RETURN @escola_id');
+  }
+  const [gatilhos] = await ligacao.query('SELECT TRIGGER_NAME AS nome FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = ?', [bd]);
+  const comGatilho = new Set(gatilhos.map((g) => g.nome));
   for (const t of TABELAS_ESCOLA) {
     const tabela = `tb_${t}`;
     const [colunas] = await ligacao.query(
@@ -293,10 +325,12 @@ async function criarVistas(ligacao, bd) {
           WHERE escola_id = escola_atual()
          WITH CASCADED CHECK OPTION`
     );
-    await ligacao.query(
-      `CREATE OR REPLACE TRIGGER \`${tabela}_escola\` BEFORE INSERT ON \`${tabela}\` FOR EACH ROW
-         SET NEW.escola_id = COALESCE(NULLIF(NEW.escola_id, 0), escola_atual(), 0)`
-    );
+    if (!comGatilho.has(`${tabela}_escola`)) {
+      await ligacao.query(
+        `CREATE TRIGGER \`${tabela}_escola\` BEFORE INSERT ON \`${tabela}\` FOR EACH ROW
+           SET NEW.escola_id = COALESCE(NULLIF(NEW.escola_id, 0), escola_atual(), 0)`
+      );
+    }
   }
 }
 

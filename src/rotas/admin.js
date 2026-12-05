@@ -2,19 +2,23 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { get, post } = require('../lib/servidor');
+const { get, post, terminarSessoesDe } = require('../lib/servidor');
 const { todos, um, executar, transacao, pastaFotos } = require('../db');
 const { pagina, vazio, avatar, botaoImprimir } = require('../vistas/layout');
 const { etiquetaFalta } = require('./aluno');
 const { pautaDoAluno } = require('./avaliacao');
 const { registarLog } = require('../lib/auditoria');
 const { cartaoEncarregado, criarContaEncarregado, EMAIL_VALIDO } = require('./encarregados');
+const { emailEmUso } = require('../lib/contas');
+const { apagarFicheiroJustificativo } = require('../lib/justificativos');
+const { apagarFicheiroTarefa } = require('../../teams/ficheiros');
 const {
   h,
   hoje,
   idade,
   maiorDeIdade,
   gerarHash,
+  verificarPassword,
   dataValida,
   formatarData,
   formatarDataLonga,
@@ -107,6 +111,7 @@ async function lerFormularioAluno(corpo, alunoId = null) {
     erros.encarregado_contacto = 'Contacto inválido (ex.: 912 345 678).';
   }
   if (alunoId && dados.email && !emailInstitucionalValido(dados.email)) erros.email = `O email tem de acabar em @${dominioEmail()}.`;
+  else if (alunoId && (await emailEmUso(dados.email, { tabela: 'alunos', id: alunoId }))) erros.email = 'Este email já pertence a outra pessoa da escola.';
   if (dados.turma_id !== null && (!Number.isInteger(dados.turma_id) || !(await um('SELECT 1 FROM turmas WHERE id = ?', dados.turma_id)))) {
     erros.turma_id = 'Turma inválida.';
   }
@@ -194,7 +199,8 @@ async function estatisticasAssiduidade() {
     `SELECT t.curso,
             (SELECT COUNT(*) FROM alunos a WHERE a.turma_id = t.id) AS alunos,
             (SELECT COUNT(*) FROM licoes l JOIN horario hr ON hr.id = l.horario_id WHERE hr.turma_id = t.id) AS licoes,
-            (SELECT COUNT(*) FROM faltas f JOIN horario hr ON hr.id = f.horario_id WHERE hr.turma_id = t.id AND f.tipo = 'presenca') AS faltas
+            (SELECT COUNT(*) FROM faltas f JOIN horario hr ON hr.id = f.horario_id JOIN alunos fa ON fa.id = f.aluno_id
+              WHERE hr.turma_id = t.id AND fa.turma_id = t.id AND f.tipo = 'presenca') AS faltas
        FROM turmas t`
   );
   const porCurso = new Map();
@@ -492,6 +498,13 @@ post('/admin/alunos/novo', async (req, res) => {
   }
 
   const emailGerado = gerarEmailAluno(dados.nome, dados.numero_processo);
+  if (await emailEmUso(emailGerado)) {
+    const erros = { numero_processo: `O email ${emailGerado} já pertence a outra pessoa da escola. Confirme o número de processo.` };
+    return res.html(
+      pagina(req, { titulo: 'Novo aluno', ativo: 'alunos' }, await formularioAluno(req, { aluno: dados, erros, acao: '/admin/alunos/novo', titulo: 'Criar aluno' })),
+      422
+    );
+  }
   const passwordGerada = gerarPasswordTemporaria();
 
   let alunoId;
@@ -710,6 +723,7 @@ function guardarAlteracoesAluno(atual, dados, fotografia) {
           gerarHash(dados.password),
           atual.utilizador_id
         );
+        await terminarSessoesDe(atual.utilizador_id, { executor: tx });
       }
     } else if (dados.password) {
       const u = await tx.executar(
@@ -726,11 +740,16 @@ function guardarAlteracoesAluno(atual, dados, fotografia) {
 post('/admin/alunos/:id/apagar', async (req, res) => {
   const aluno = await carregarAluno(req.params.id);
   if (aluno) {
+    // Ficheiros que deixam de ter dono quando o aluno é apagado (os registos vão em cascata)
+    const justificativos = await todos('SELECT ficheiro FROM justificativos WHERE aluno_id = ?', aluno.id);
+    const entregas = await todos('SELECT ficheiro FROM tarefa_entregas WHERE aluno_id = ? AND ficheiro IS NOT NULL', aluno.id);
     await transacao(async (tx) => {
       await tx.executar('DELETE FROM alunos WHERE id = ?', aluno.id);
       if (aluno.utilizador_id) await tx.executar('DELETE FROM utilizadores WHERE id = ?', aluno.utilizador_id);
     });
     apagarFotografia(aluno.fotografia);
+    for (const j of justificativos) apagarFicheiroJustificativo(j.ficheiro);
+    for (const e of entregas) apagarFicheiroTarefa(e.ficheiro);
     await registarLog(req, 'apagar', 'aluno', aluno.id, `Apagou o aluno "${aluno.nome}" (n.º processo ${aluno.numero_processo}).`);
     req.flash('sucesso', `Aluno ${aluno.nome} apagado.`);
   }
@@ -956,6 +975,8 @@ const {
   MINUTOS_CODIGO,
   MAX_FALHAS,
   MINUTOS_BLOQUEIO,
+  chaveLogin,
+  registarFalha,
 } = require('../lib/seguranca-login');
 const { enviarEmail } = require('../lib/email');
 const { escolaAtual } = require('../lib/contexto');
@@ -987,8 +1008,10 @@ async function paginaSeguranca(req, res, { erro = '' } = {}, estado = 200) {
             </form>
             ${
               conta.email_codigo
-                ? `<form method="post" action="/admin/seguranca/desligar" data-confirmar="Desligar o código de entrada? A conta fica protegida só pela palavra-passe.">
-                    <button class="botao botao-perigo">Desligar o código de entrada</button></form>`
+                ? `<form method="post" action="/admin/seguranca/desligar" class="formulario" data-confirmar="Desligar o código de entrada? A conta fica protegida só pela palavra-passe.">
+                    <label>Palavra-passe (para confirmar)
+                      <input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
+                    <div class="acoes"><button class="botao botao-perigo">Desligar o código de entrada</button></div></form>`
                 : ''
             }`
       }
@@ -1036,6 +1059,13 @@ post('/admin/seguranca/confirmar', async (req, res) => {
 });
 
 post('/admin/seguranca/desligar', async (req, res) => {
+  // Pede a palavra-passe: quem encontrar a sessão aberta não consegue tirar a proteção sem a saber
+  const conta = await um('SELECT password_hash FROM utilizadores WHERE id = ?', req.utilizador.id);
+  if (!(await verificarPassword(String(req.corpo.password || ''), conta?.password_hash))) {
+    await registarFalha(chaveLogin(escolaAtual().id, req.utilizador.username), req);
+    req.flash('erro', 'A palavra-passe não está certa. O código de entrada continua ligado.');
+    return res.redirecionar('/admin/seguranca');
+  }
   await executar('UPDATE utilizadores SET email_codigo = NULL WHERE id = ?', req.utilizador.id);
   await registarLog(req, 'editar', 'utilizador', req.utilizador.id, 'Código de entrada por email desligado');
   req.flash('sucesso', 'Código de entrada desligado.');

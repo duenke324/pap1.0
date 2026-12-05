@@ -10,7 +10,7 @@
 // justificadas dão direito a recuperar, mas não deixam de ser horas em falta).
 const { todos, um, executar } = require('../db');
 const { h, LIMITE_FALTAS, TIPOS_FALTA } = require('./util');
-const { enviarEmail, ligacaoDaEscola } = require('./email');
+const { enviarEmail, emailConfigurado, ligacaoDaEscola } = require('./email');
 const { escolaAtual } = require('./contexto');
 
 const NIVEIS = {
@@ -97,6 +97,7 @@ async function verificarAvisosFaltas(alunoIds, moduloId) {
       // Quem salta logo para o limite não recebe também o aviso de metade, mas fica marcado como enviado
       const niveis = s.nivel === 'limite' ? ['metade', 'limite'] : ['metade'];
       let novo = null;
+      const marcados = [];
       for (const nivel of niveis) {
         const r = await executar(
           'INSERT IGNORE INTO avisos_faltas (aluno_id, modulo_id, nivel, faltas) VALUES (?, ?, ?, ?)',
@@ -105,11 +106,20 @@ async function verificarAvisosFaltas(alunoIds, moduloId) {
           nivel,
           s.faltas
         );
-        if (r.changes) novo = nivel;
+        if (r.changes) {
+          novo = nivel;
+          marcados.push(nivel);
+        }
       }
       if (!novo) continue;
-      await enviarAviso(s, novo);
-      avisados++;
+      if (await enviarAviso(s, novo)) {
+        avisados++;
+      } else {
+        // O servidor de email falhou: desmarca, para o aviso voltar a ser tentado na próxima aula guardada
+        for (const nivel of marcados) {
+          await executar('DELETE FROM avisos_faltas WHERE aluno_id = ? AND modulo_id = ? AND nivel = ?', s.aluno_id, s.modulo_id, nivel);
+        }
+      }
     }
     return avisados;
   } catch (erro) {
@@ -118,6 +128,8 @@ async function verificarAvisosFaltas(alunoIds, moduloId) {
   }
 }
 
+// Devolve false só quando o SMTP está configurado e nenhum dos emails conseguiu sair
+// (sem SMTP o email vai para a consola e conta como tratado, para não se repetir a cada aula).
 async function enviarAviso(s, nivel) {
   const pessoas = await um(
     `SELECT a.nome, a.email, e.nome AS encarregado, e.email AS encarregado_email,
@@ -129,7 +141,7 @@ async function enviarAviso(s, nivel) {
       WHERE a.id = ?`,
     s.aluno_id
   );
-  if (!pessoas) return;
+  if (!pessoas) return true;
   const assunto = `${escolaAtual().nome} — ${nivel === 'limite' ? 'limite de faltas atingido' : 'aviso de faltas'}: ${s.disciplina}, módulo ${s.numero} (${pessoas.nome})`;
   const envios = [];
   if (pessoas.email) {
@@ -151,7 +163,11 @@ async function enviarAviso(s, nivel) {
     });
   }
   // Um email para cada pessoa (cada um vê só o seu endereço)
-  for (const e of envios) await enviarEmail({ para: e.para, assunto, texto: e.texto });
+  let algum = !envios.length || !emailConfigurado();
+  for (const e of envios) {
+    if (await enviarEmail({ para: e.para, assunto, texto: e.texto })) algum = true;
+  }
+  return algum;
 }
 
 // ---------- Aviso ao encarregado a cada falta nova ----------
