@@ -9,13 +9,15 @@ Cada vez que algo é atualizado no GitHub, acrescenta-se aqui uma entrada.
 - **Logótipo da escola obrigatório**: ao criar uma escola no painel da plataforma, o logótipo passa a ser obrigatório
   (sem ele a escola não é criada). Pode ser trocado depois, mas não removido.
 - **O logótipo substitui o símbolo da Gestão Escolar** em tudo o que é dessa escola: página de entrada, menu lateral,
-  ícone do separador do browser e ícone no iPhone/iPad (além da app instalada, das atas e dos instaladores, que já o
-  usavam). As escolas sem logótipo (criadas antes) continuam com o capelo e o painel avisa para escolherem um.
+  ícone do separador do browser, ícone no iPhone/iPad e página "Sem ligação à internet" (além da app instalada, das
+  atas e dos instaladores, que já o usavam). As escolas sem logótipo (criadas antes) continuam com o capelo e o painel avisa para escolherem um.
 - Testes novos (`logotipo.test.js`): 45 no total.
 
 ### Alterado
 - O logótipo já não é cortado em quadrado: a imagem inteira é encaixada num quadrado branco, para um logótipo comprido
   aparecer completo.
+- A cache da app instalada passa a guardar também o logótipo da escola, para a página "Sem ligação" o mostrar sem
+  rede (cache nova: v11).
 - "Foto da escola" passou a chamar-se "Logótipo da escola" no painel da plataforma.
 
 ## [1.11.0] — 2026-12-05

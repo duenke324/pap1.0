@@ -4,7 +4,7 @@
 // como único recurso offline. Só os ficheiros estáticos (CSS, JS, ícones) ficam em cache.
 // Mudar a versão sempre que o CSS/JS/ícones mudarem: o service worker novo apaga a cache antiga
 // (sem isto, quem tem a app instalada continuava a ver o CSS antigo na primeira visita)
-const CACHE_ESTATICOS = 'gestao-escolar-estaticos-v10';
+const CACHE_ESTATICOS = 'gestao-escolar-estaticos-v11';
 const FICHEIRO_OFFLINE = '/offline.html';
 
 const PRE_CACHE = [
@@ -43,7 +43,10 @@ self.addEventListener('fetch', (evento) => {
   }
 
   const url = new URL(pedido.url);
-  if (url.origin !== self.location.origin || !url.pathname.startsWith('/static/')) return;
+  if (url.origin !== self.location.origin) return;
+  // O logótipo de cada escola também fica em cache: a página "sem ligação" mostra-o em vez do símbolo
+  const logotipo = /^\/[^/]+\/foto-escola\/[^/]+\.png$/.test(url.pathname);
+  if (!url.pathname.startsWith('/static/') && !logotipo) return;
 
   // Ficheiros estáticos: responde do cache de imediato e atualiza-o em segundo plano.
   evento.respondWith(
