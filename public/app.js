@@ -149,8 +149,9 @@ document.querySelectorAll('[data-formulario-foto]').forEach((form) => {
   });
 });
 
-// Foto da escola (painel da plataforma): corta a imagem em quadrado, ao centro, e prepara dois PNG
-// (512 e 256 píxeis) para os campos escondidos. Vira o ícone da app da escola e dos instaladores.
+// Logótipo da escola (painel da plataforma): encaixa a imagem inteira num quadrado branco (um logótipo
+// comprido não fica cortado) e prepara dois PNG (512 e 256 píxeis) para os campos escondidos. Aparece no lugar
+// do símbolo da Gestão Escolar e vira o ícone da app da escola e dos instaladores.
 document.querySelectorAll('[data-foto-escola]').forEach((campo) => {
   const entrada = campo.querySelector('[data-ficheiro-foto-escola]');
   const grande = campo.querySelector('[data-foto-grande]');
@@ -159,8 +160,15 @@ document.querySelectorAll('[data-foto-escola]').forEach((campo) => {
   const quadrado = (imagem, lado) => {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = lado;
-    const corte = Math.min(imagem.width, imagem.height);
-    canvas.getContext('2d').drawImage(imagem, (imagem.width - corte) / 2, (imagem.height - corte) / 2, corte, corte, 0, 0, lado, lado);
+    const contexto = canvas.getContext('2d');
+    contexto.fillStyle = '#ffffff';
+    contexto.fillRect(0, 0, lado, lado);
+    // Margem de 6% à volta, para o logótipo não encostar aos cantos arredondados do ícone
+    const area = lado * 0.88;
+    const escala = Math.min(area / imagem.width, area / imagem.height);
+    const largura = imagem.width * escala;
+    const altura = imagem.height * escala;
+    contexto.drawImage(imagem, (lado - largura) / 2, (lado - altura) / 2, largura, altura);
     return canvas.toDataURL('image/png');
   };
   entrada.addEventListener('change', async () => {
@@ -179,7 +187,7 @@ document.querySelectorAll('[data-foto-escola]').forEach((campo) => {
       const img = document.createElement('img');
       img.className = 'pf-foto-grande pf-escola-foto';
       img.src = pequena.value;
-      img.alt = 'Pré-visualização da foto da escola';
+      img.alt = 'Pré-visualização do logótipo da escola';
       previa.replaceChildren(img);
     } catch {
       alert('Não foi possível ler a imagem.');

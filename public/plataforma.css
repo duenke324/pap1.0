@@ -345,6 +345,7 @@
   background: var(--pf-cartao-2); border: 1px solid var(--pf-linha-forte); color: #ffffff; font-weight: 700; font-size: 1.5rem;
 }
 .pf-foto-vazia { color: var(--pf-suave); border-style: dashed; }
+.pf-aviso-logo { margin: 0 0 .75rem; padding: .6rem .8rem; border: 1px dashed var(--pf-linha-forte); border-radius: 10px; color: #ffffff; font-size: .88rem; }
 .pf-botao-ficheiro { position: relative; overflow: hidden; cursor: pointer; }
 .pf-botao-ficheiro input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .pf-botao-ficheiro:focus-within { outline: 2px solid var(--pf-acento); outline-offset: 2px; }

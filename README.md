@@ -1,4 +1,4 @@
-# Sistema de Gestão Escolar — versão 1.11.0
+# Sistema de Gestão Escolar — versão 1.12.0
 
 > O que mudou em cada versão está no [registo de alterações (CHANGELOG.md)](CHANGELOG.md).
 > **Manual do utilizador**: [docs/manual-utilizador.md](docs/manual-utilizador.md) · **Guião da demonstração para o júri**: [docs/guiao-demonstracao.md](docs/guiao-demonstracao.md) · **Manual de instalação (Word)**: [docs/Manual-de-instalacao.docx](docs/Manual-de-instalacao.docx).
@@ -47,14 +47,19 @@ Funciona com **MariaDB 10.4+** (o do XAMPP) e com **MySQL 8**. Cada escola usa a
 ### Várias escolas (painel da plataforma)
 
 A mesma instalação serve **várias escolas**. Quem gere a instalação entra no **painel da plataforma**
-(http://localhost:3000/plataforma) e cria cada escola com três dados:
+(http://localhost:3000/plataforma) e cria cada escola com três dados e o logótipo:
 
 - o **nome da escola** — passa a aparecer no lugar de "Gestão Escolar" no cabeçalho, na página de entrada,
   no título das páginas e nos emails;
 - o **domínio de email** (o que vem depois do `@`, ex.: `esalcochete.edu.pt`) — usado nos emails gerados para os
   alunos e exigido nos emails de professores e funcionários; é também por ele que a Conversas sabe de que escola é cada pessoa;
 - o **nome da direção** — fica criada a conta de administrador da escola (utilizador `direcao`, com uma palavra-passe
-  temporária mostrada uma só vez), que entra e cria as turmas, alunos, professores, disciplinas e módulos.
+  temporária mostrada uma só vez), que entra e cria as turmas, alunos, professores, disciplinas e módulos;
+- o **logótipo da escola** (obrigatório; JPG, PNG ou WEBP) — aparece **no lugar do símbolo da Gestão Escolar** em
+  tudo o que é dessa escola: página de entrada, menu lateral, ícone do separador do browser, ícone da app instalada
+  (PWA e iPhone/iPad), atas e instaladores. O browser encaixa a imagem inteira num quadrado branco (um logótipo
+  comprido não fica cortado). Troca-se no cartão "Logótipo da escola", na página dela, mas não se remove. As escolas
+  criadas antes desta versão sem logótipo continuam com o símbolo (capelo) até se escolher um.
 
 Como funciona por dentro:
 
@@ -142,6 +147,7 @@ verdadeiros nunca são tocados.** O MySQL tem de estar ligado.
 | `login.test.js` | bloqueio depois de 5 tentativas; código por email da direção e do gestor |
 | `conta.test.js` | mudar a palavra-passe: atual errada, confirmação diferente, outras sessões terminam, bloqueio |
 | `encarregados.test.js` | conta do encarregado criada com o aluno menor; email a cada falta nova (e desligar); o aluno maior justifica as suas faltas |
+| `logotipo.test.js` | sem logótipo a escola não é criada; o logótipo aparece no lugar do símbolo (entrada e ícones) e não se remove; escolas antigas sem logótipo mantêm o símbolo |
 | `copias.test.js` | conteúdo da cópia, ficam só 7, não se descarrega fora da pasta, restaurar devolve os dados |
 
 ### Recuperação de palavra-passe (email)
@@ -189,8 +195,8 @@ phpMyAdmin (separador *Importar*), mas não é necessário: a aplicação execut
 
 ### Instaladores da escola
 
-Ao criar uma escola pode escolher-se a **foto da escola** (muda-se depois no cartão "Foto da escola", na página dela):
-fica como ícone da escola no painel, na app instalada e nos instaladores. Cada escola da lista tem o botão
+Ao criar uma escola escolhe-se o **logótipo da escola** (obrigatório; troca-se depois no cartão "Logótipo da escola",
+na página dela): fica como ícone da escola no painel, na app instalada e nos instaladores. Cada escola da lista tem o botão
 **"Descarregar a app da escola"** (o atalho de app abaixo).
 
 Na página de cada escola, no painel da plataforma (`/plataforma/escolas/<id>`), há dois instaladores feitos só para

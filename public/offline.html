@@ -41,10 +41,29 @@
 </head>
 <body>
   <div class="caixa">
-    <img src="/static/icons/icon-192.png" alt="">
+    <img id="logo" src="/static/icons/icon-192.png" alt="">
     <h1>Sem ligação à internet</h1>
     <p>Não foi possível carregar esta página. Verifique a sua ligação e tente novamente.</p>
     <button onclick="location.reload()">Tentar novamente</button>
   </div>
+  <script>
+    // Mostra o logótipo da escola (guardado em cache pelo service worker) em vez do símbolo genérico.
+    // A página aparece no endereço que se tentou abrir (/<código da escola>/...), por isso o código vem do caminho.
+    (async () => {
+      const codigo = location.pathname.split('/')[1];
+      if (!codigo || !('caches' in window)) return;
+      const prefixo = location.origin + '/' + codigo + '/foto-escola/';
+      for (const nome of await caches.keys()) {
+        const pedidos = await (await caches.open(nome)).keys();
+        const logo = pedidos.map((p) => p.url).filter((u) => u.startsWith(prefixo)).sort((a, b) => b.endsWith('-256.png') - a.endsWith('-256.png'))[0];
+        if (logo) {
+          const resposta = await caches.match(logo);
+          document.getElementById('logo').src = URL.createObjectURL(await resposta.blob());
+          document.getElementById('logo').style.background = '#fff';
+          return;
+        }
+      }
+    })().catch(() => {});
+  </script>
 </body>
 </html>

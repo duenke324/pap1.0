@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { pastaBase } = require('../lib/recursos');
 const { escolaAtual } = require('../lib/contexto');
+const { urlFotoEscola } = require('../lib/foto-escola');
 const { h, iniciais, DIAS_CURTOS, anoLetivoAtual, CARGOS_FUNCIONARIO } = require('../lib/util');
 
 // Última entrada do menu de todos os papéis: mudar a palavra-passe (src/rotas/conta.js)
@@ -128,9 +129,26 @@ function icone(nome) {
   return `<svg class="icone" viewBox="0 0 24 24" aria-hidden="true">${ICONES[nome] || ''}</svg>`;
 }
 
-// Logótipo: um capelo. A cor vem do CSS (tema claro e escuro).
+// Símbolo da Gestão Escolar: um capelo. A cor vem do CSS (tema claro e escuro). É usado no painel da
+// plataforma e nas escolas que ainda não têm logótipo.
 const LOGO =
   '<svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 10 12 5 2 10l10 5 10-5Z"/><path d="M6 12v5c0 1.5 3 3 6 3s6-1.5 6-3v-5"/><path d="M22 10v6.5"/></svg>';
+
+// Logótipo da escola atual (escolhido no painel da plataforma) no lugar do símbolo; sem logótipo, o capelo
+function logoEscola() {
+  const url = urlFotoEscola(escolaAtual(), 256);
+  return url ? `<img class="logo logo-escola" src="${h(url)}" alt="" width="32" height="32">` : LOGO;
+}
+
+// Ícone do separador do browser e do ecrã principal do iPhone/iPad: o logótipo da escola, se tiver
+function iconesDaPagina() {
+  const url = urlFotoEscola(escolaAtual(), 256);
+  return url
+    ? `<link rel="icon" href="${h(url)}" type="image/png">
+  <link rel="apple-touch-icon" href="${h(url)}">`
+    : `<link rel="icon" href="${estatico('favicon.svg')}" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">`;
+}
 
 // Botão para alternar entre o tema claro e o escuro (a escolha fica guardada no browser)
 function botaoTema() {
@@ -186,8 +204,7 @@ function documento(titulo, corpo, classeBody = '', estilosExtra = [], { manifest
   <link rel="stylesheet" href="${estatico('estilo.css')}">
   ${estilosExtra.map((f) => `<link rel="stylesheet" href="${estatico(f)}">`).join('\n  ')}
   <link rel="manifest" href="${manifesto}">
-  <link rel="icon" href="${estatico('favicon.svg')}" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+  ${iconesDaPagina()}
   <script src="${estatico('app.js')}" defer></script>
 </head>
 <body class="${classeBody}">
@@ -207,7 +224,7 @@ function paginaEntrada(titulo, { tituloPainel = '', painel, informacao = '' }) {
   return documento(
     titulo,
     `<header class="entrada-topo">
-      <a class="marca" href="/login">${LOGO}<span><strong>${h(escolaAtual().nome)}</strong><small>${escolaAtual().id ? "Gestão Escolar · faltas, sumários e avaliação" : "Faltas, sumários e avaliação"}</small></span></a>
+      <a class="marca" href="/login">${logoEscola()}<span><strong>${h(escolaAtual().nome)}</strong><small>${escolaAtual().id ? "Gestão Escolar · faltas, sumários e avaliação" : "Faltas, sumários e avaliação"}</small></span></a>
     </header>
     <main class="entrada-capa${comFoto ? ' com-foto' : ''}">
       <div class="entrada-painel">
@@ -265,7 +282,7 @@ function pagina(req, opcoes, conteudo) {
 <a href="#conteudo-principal" class="ligacao-saltar">Saltar para o conteúdo</a>
 <div class="app">
   <aside class="lateral" id="lateral">
-    <a class="marca lateral-marca" href="/">${LOGO}<span><strong>${h(escolaAtual().nome)}</strong><small>Ano letivo ${h(aluno?.ano_letivo || anoLetivoAtual())}</small></span></a>
+    <a class="marca lateral-marca" href="/">${logoEscola()}<span><strong>${h(escolaAtual().nome)}</strong><small>Ano letivo ${h(aluno?.ano_letivo || anoLetivoAtual())}</small></span></a>
     <nav class="menu" aria-label="Menu principal">${indice}</nav>
     <div class="lateral-conta">
       <span class="lateral-iniciais" aria-hidden="true">${h(iniciais(u.nome))}</span>
