@@ -13,7 +13,6 @@ O projeto tem duas aplicações:
 | --- | --- | --- | --- |
 | **Gestão Escolar** | Faltas, sumários, avaliação, horários, justificativos… (e o painel da plataforma) | `npm start` | http://localhost:3000/epmontijo (cada escola em `/<código>`; plataforma em `/plataforma`) |
 | **Conversas** | Canais e grupos por turma, tarefas e mensagens privadas, com o aspeto do Microsoft Teams | `npm run conversas` | http://localhost:3100/epmontijo (cada escola em `/<código>`) |
-| **Site da HFA Corp** | Site institucional da empresa (pasta `site-hfa/`) | `npm run site` | http://localhost:3200 |
 
 ## Como executar
 
