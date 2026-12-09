@@ -3,6 +3,21 @@
 Tudo o que mudou no Sistema de Gestão Escolar, da versão mais recente para a mais antiga.
 Cada vez que algo é atualizado no GitHub, acrescenta-se aqui uma entrada.
 
+## [1.12.0] — 2026-12-09
+
+### Novo
+- **Logótipo da escola obrigatório**: ao criar uma escola no painel da plataforma, o logótipo passa a ser obrigatório
+  (sem ele a escola não é criada). Pode ser trocado depois, mas não removido.
+- **O logótipo substitui o símbolo da Gestão Escolar** em tudo o que é dessa escola: página de entrada, menu lateral,
+  ícone do separador do browser e ícone no iPhone/iPad (além da app instalada, das atas e dos instaladores, que já o
+  usavam). As escolas sem logótipo (criadas antes) continuam com o capelo e o painel avisa para escolherem um.
+- Testes novos (`logotipo.test.js`): 45 no total.
+
+### Alterado
+- O logótipo já não é cortado em quadrado: a imagem inteira é encaixada num quadrado branco, para um logótipo comprido
+  aparecer completo.
+- "Foto da escola" passou a chamar-se "Logótipo da escola" no painel da plataforma.
+
 ## [1.11.0] — 2026-12-05
 
 Correções de uma auditoria de segurança e de erros.

@@ -26,7 +26,7 @@ const { h, gerarHash, verificarPassword, formatarData, hoje, iniciais, MAX_PASSW
 const { pdfPalavrasPasse } = require('../lib/pdf');
 const { APP_URL } = require('../lib/email');
 const { instaladorAtalho, pacoteServidor } = require('../lib/instaladores');
-const { urlFotoEscola, guardarFotoEscola, removerFotoEscola } = require('../lib/foto-escola');
+const { urlFotoEscola, validarFotoEscola, guardarFotoEscola } = require('../lib/foto-escola');
 const { listarCopias, caminhoCopia, fazerCopia, COPIAS_GUARDADAS } = require('../lib/copias');
 const seguranca = require('../lib/seguranca-login');
 const { enviarEmail } = require('../lib/email');
@@ -257,22 +257,24 @@ const cartaoPassword = (obrigatorio) => `
     </form>
   </section>`;
 
-// Foto da escola (se tiver) ou as iniciais do nome
+// Logótipo da escola (se tiver) ou as iniciais do nome
 const siglaOuFoto = (e, classe = 'pf-escola-sigla') =>
   urlFotoEscola(e)
     ? `<img class="${classe} pf-escola-foto" src="${h(urlFotoEscola(e, 256))}" alt="" width="44" height="44">`
     : `<span class="${classe}" aria-hidden="true">${h(iniciais(e.nome))}</span>`;
 
-// Campo para escolher a foto: o browser corta-a em quadrado e prepara os PNG (ver public/app.js, data-foto-escola)
-function campoFotoEscola(escola = null) {
+// Campo para escolher o logótipo: o browser encaixa-o num quadrado branco e prepara os PNG (ver public/app.js,
+// data-foto-escola). Ao criar a escola é obrigatório (obrigatorio = true); depois só se pode trocar.
+function campoFotoEscola(escola = null, { obrigatorio = false } = {}) {
   return `<div class="pf-campo-foto" data-foto-escola>
-      <span class="pf-campo-foto-titulo">Foto ou logótipo da escola <small>(opcional · JPG, PNG ou WEBP)</small></span>
+      <span class="pf-campo-foto-titulo">Logótipo da escola <small>(${obrigatorio ? 'obrigatório' : 'para trocar, escolha outro'} · JPG, PNG ou WEBP)</small></span>
       <div class="pf-campo-foto-linha">
         <span class="pf-foto-previa" data-previa-foto>${escola ? siglaOuFoto(escola, 'pf-foto-grande') : '<span class="pf-foto-grande pf-foto-vazia" aria-hidden="true">?</span>'}</span>
         <span class="pf-campo-foto-acoes">
           <label class="pf-botao pf-botao-sec pf-botao-ficheiro">Escolher imagem
-            <input type="file" accept="image/jpeg,image/png,image/webp" data-ficheiro-foto-escola></label>
-          <small class="pf-suave">Fica como ícone da app da escola e dos instaladores. É cortada em quadrado.</small>
+            <input type="file" accept="image/jpeg,image/png,image/webp" data-ficheiro-foto-escola${obrigatorio ? ' required' : ''}></label>
+          <small class="pf-suave">Aparece no lugar do símbolo da Gestão Escolar: na entrada, no menu, no separador do browser,
+            na app instalada, nas atas e nos instaladores.</small>
         </span>
       </div>
       <input type="hidden" name="foto_grande" data-foto-grande>
@@ -353,7 +355,7 @@ get('/plataforma', async (req, res) => {
       <div>
         <p class="pf-sobre">Visão geral</p>
         <h1>Escolas</h1>
-        <p class="pf-suave">Cada escola tem os seus dados (separados das outras), o seu endereço (/código), o seu domínio de email e a sua foto.</p>
+        <p class="pf-suave">Cada escola tem os seus dados (separados das outras), o seu endereço (/código), o seu domínio de email e o seu logótipo.</p>
       </div>
       <a class="pf-botao" href="/plataforma/nova">${iconePf('mais')}<span>Nova escola</span></a>
     </section>
@@ -389,7 +391,7 @@ get('/plataforma/nova', (req, res) => {
       <div>
         <p class="pf-sobre">Escolas</p>
         <h1>Nova escola</h1>
-        <p class="pf-suave">Três dados (e a foto, se quiser) e a escola fica pronta a usar.</p>
+        <p class="pf-suave">Três dados e o logótipo, e a escola fica pronta a usar.</p>
       </div>
     </section>
     <div class="pf-duas-colunas">
@@ -401,7 +403,7 @@ get('/plataforma/nova', (req, res) => {
             <input name="dominio" maxlength="120" placeholder="Ex.: esalcochete.edu.pt" required></label>
           <label>Nome da direção <small>(quem vai administrar a escola)</small>
             <input name="direcao" maxlength="120" placeholder="Ex.: Direção ou Maria Silva" required></label>
-          ${campoFotoEscola()}
+          ${campoFotoEscola(null, { obrigatorio: true })}
           <button class="pf-botao pf-botao-bloco">Criar escola</button>
         </form>
       </section>
@@ -411,7 +413,8 @@ get('/plataforma/nova', (req, res) => {
           <li>A escola fica <strong>separada das outras</strong> na base de dados: só vê os seus dados.</li>
           <li>A escola fica com o seu <strong>endereço</strong>, feito a partir do domínio (ex.: <code>/esalcochete</code>).</li>
           <li>É criada a <strong>conta da direção</strong> (utilizador <code>direcao</code>), com uma palavra-passe temporária mostrada uma só vez.</li>
-          <li>Ficam logo prontos os <strong>instaladores da escola</strong> (atalho de app e servidor completo), com a foto da escola como ícone.</li>
+          <li>O <strong>logótipo da escola</strong> passa a aparecer no lugar do símbolo da Gestão Escolar (entrada, menu, app instalada, atas).</li>
+          <li>Ficam logo prontos os <strong>instaladores da escola</strong> (atalho de app e servidor completo), com o logótipo como ícone.</li>
           <li>A direção entra e cria as turmas, alunos, professores, disciplinas e módulos.</li>
         </ol>
       </section>
@@ -573,6 +576,13 @@ function exigirPasswordPropria(req, res) {
 
 post('/plataforma/escolas', async (req, res) => {
   if (exigirPasswordPropria(req, res)) return;
+  const logotipo = { grande: req.corpo.foto_grande, pequena: req.corpo.foto_pequena };
+  try {
+    validarFotoEscola(logotipo);
+  } catch (erro) {
+    req.flash('erro', erro.message);
+    return res.redirecionar('/plataforma/nova');
+  }
   const r = await criarEscola({ nome: req.corpo.nome, dominio: req.corpo.dominio, direcao: req.corpo.direcao });
   if (r.erro) {
     req.flash('erro', r.erro);
@@ -582,12 +592,10 @@ post('/plataforma/escolas', async (req, res) => {
       'sucesso',
       `Escola "${r.escola.nome}" criada. Conta da direção: ${r.username} · Palavra-passe temporária: ${r.password} (anote-a agora — não vai voltar a ser mostrada). O instalador da escola está logo em baixo.`
     );
-    if (req.corpo.foto_grande) {
-      try {
-        await guardarFotoEscola(await carregarEscola(r.escola.id), { grande: req.corpo.foto_grande, pequena: req.corpo.foto_pequena });
-      } catch (erro) {
-        req.flash('erro', `A escola foi criada, mas a foto não ficou guardada: ${erro.message} Pode escolhê-la outra vez em baixo.`);
-      }
+    try {
+      await guardarFotoEscola(await carregarEscola(r.escola.id), logotipo);
+    } catch (erro) {
+      req.flash('erro', `A escola foi criada, mas o logótipo não ficou guardado: ${erro.message} Escolha-o outra vez em baixo.`);
     }
     // Segue para a página da escola, com os instaladores logo em cima
     return res.redirecionar(`/plataforma/escolas/${r.escola.id}?criada=1`);
@@ -601,14 +609,12 @@ post('/plataforma/escolas/:id/foto', async (req, res) => {
   const escola = await carregarEscola(req.params.id);
   if (!escola) return res.redirecionar('/plataforma');
   try {
-    if (req.corpo.remover) {
-      await removerFotoEscola(escola);
-      req.flash('sucesso', `Foto de "${escola.nome}" removida. Os instaladores voltam a ter o ícone da Gestão Escolar.`);
-    } else if (req.corpo.foto_grande) {
+    // O logótipo é obrigatório: só se troca por outro, não se remove
+    if (req.corpo.foto_grande) {
       await guardarFotoEscola(escola, { grande: req.corpo.foto_grande, pequena: req.corpo.foto_pequena });
-      req.flash('sucesso', `Foto de "${escola.nome}" guardada. Descarregue outra vez o instalador para ter o ícone novo.`);
+      req.flash('sucesso', `Logótipo de "${escola.nome}" guardado. Descarregue outra vez o instalador para ter o ícone novo.`);
     } else {
-      req.flash('erro', 'Escolha primeiro uma imagem.');
+      req.flash('erro', 'Escolha primeiro o logótipo.');
     }
   } catch (erro) {
     req.flash('erro', erro.message);
@@ -802,12 +808,12 @@ get('/plataforma/escolas/:id', async (req, res) => {
 // ---------- Instaladores da escola (ver lib/instaladores.js) ----------
 function cartaoFoto(escola) {
   return `<section class="pf-cartao pf-cartao-foto">
-      <h2>Foto da escola</h2>
+      <h2>Logótipo da escola</h2>
+      ${urlFotoEscola(escola) ? '' : '<p class="pf-aviso-logo">Esta escola ainda não tem logótipo: até ter, aparece o símbolo da Gestão Escolar. Escolha-o aqui.</p>'}
       <form method="post" action="/plataforma/escolas/${escola.id}/foto" class="pf-form">
         ${campoFotoEscola(escola)}
         <div class="pf-mais-linha">
-          <button class="pf-botao">Guardar foto</button>
-          ${urlFotoEscola(escola) ? '<button class="pf-botao-texto perigo" name="remover" value="1" formnovalidate>Remover foto</button>' : ''}
+          <button class="pf-botao">Guardar logótipo</button>
         </div>
       </form>
     </section>`;
@@ -817,7 +823,7 @@ function cartaoInstaladores(escola, { destaque = false } = {}) {
   const base = `/plataforma/escolas/${escola.id}/instalador`;
   return `<section class="pf-cartao pf-cartao-instaladores${destaque ? ' pf-cartao-destaque' : ''}" id="instaladores">
       <h2>${iconePf('descarregar')} ${destaque ? 'Já pode descarregar o instalador da escola' : 'Instaladores da escola'}</h2>
-      <p class="pf-suave">Feitos só para <strong>${h(escola.nome)}</strong>, sempre com os dados e endereços atuais${urlFotoEscola(escola) ? ' e com a foto da escola como ícone' : ''}.</p>
+      <p class="pf-suave">Feitos só para <strong>${h(escola.nome)}</strong>, sempre com os dados e endereços atuais${urlFotoEscola(escola) ? ' e com o logótipo da escola como ícone' : ''}.</p>
       <div class="pf-instaladores">
         <article class="pf-instalador">
           <h3>Atalho de app <small>Windows · .cmd</small></h3>

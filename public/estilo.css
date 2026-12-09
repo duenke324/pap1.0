@@ -138,6 +138,8 @@ a.marca:hover { text-decoration: none; }
 /* Logótipo: as cores seguem o tema */
 /* Logótipo (capelo): só traço, na cor de acento */
 .logo { width: 32px; height: 32px; flex: none; fill: none; stroke: var(--acento); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+/* Logótipo da escola (imagem) no lugar do capelo: quadrado branco com cantos arredondados, igual nos dois temas */
+img.logo-escola { border-radius: 8px; background: #ffffff; object-fit: contain; box-shadow: 0 0 0 1px rgba(0, 0, 0, .08); }
 
 .utilizador { display: flex; align-items: center; gap: .3rem; margin-left: auto; min-width: 0; }
 .utilizador-info { margin-right: .6rem; min-width: 0; text-align: right; line-height: 1.25; }
